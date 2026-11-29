@@ -565,10 +565,52 @@
 
   var WINDOW = 10 * 60000; // L1 is read as a ten-minute median: a minute's reading jitters
 
+  // What L1 saw at time seen, carried to the Earth lag ms later: null without a speed
+  // and a density there.
+  function fromL1(wind, mag, seen, lag) {
+    var v = windowed(wind, seen, WINDOW, function (r) { return r.speed; });
+    var n = windowed(wind, seen, WINDOW, function (r) { return r.density; });
+    if (!(v > 0 && n > 0)) { return null; }
+    var temp = windowed(wind, seen, WINDOW, function (r) { return r.temp; });
+    var bz = mag && mag.length ? windowed(mag, seen, WINDOW, function (r) { return r.bz; }) : null;
+    var bt = mag && mag.length ? windowed(mag, seen, WINDOW, function (r) { return r.bt; }) : null;
+    return { v: v, n: n, bz: bz, bt: bt, temp: temp, pd: pressure(n, v), mach: mach(v, n, bt, temp),
+      source: 'l1', lagMin: lag / 60000, seen: seen };
+  }
+
+  /*
+   * Where L1's record runs out the model takes over, from where the measurement left
+   * off: at first its own figures are scaled to the last measured ones, and over
+   * HANDOVER they become wholly its own, while Bz eases from its last reading to zero
+   * (the model has none). The two rarely agree, and without this the shapes and the
+   * streaks would jump at the handover. blend (1 to 0) says how much is still L1's.
+   */
+  var HANDOVER = 3 * HOUR;
+
+  function handover(t, e, wind, mag) {
+    if (!wind || !wind.length) { return null; }
+    var latest = +wind[wind.length - 1].time;
+    var speed = windowed(wind, latest, 30 * 60000, function (r) { return r.speed; });
+    if (!(speed > 0)) { return null; }
+    var lag = L1_KM / speed * 1000, at = latest + lag;
+    if (t < at - HOUR || t > at + HANDOVER) { return null; } // the far end of the record, or long after
+    var last = fromL1(wind, mag, latest, lag), e0 = earthAt(at);
+    if (!last || !e0 || !(e0.speed > 0) || !(e0.density > 0)) { return null; }
+    var w = 1 - smooth(0, HANDOVER, t - at);
+    function toward(model, model0, measured) {
+      return model > 0 && model0 > 0 && measured > 0 ? model * Math.pow(measured / model0, w) : model;
+    }
+    var v = toward(e.speed, e0.speed, last.v), n = toward(e.density, e0.density, last.n);
+    var bt = toward(e.b, e0.b, last.bt), temp = toward(e.temperature, e0.temperature, last.temp);
+    return { v: v, n: n, bz: last.bz === null ? null : last.bz * w, bt: bt, temp: temp, pd: pressure(n, v),
+      mach: mach(v, n, bt, temp), source: 'model', blend: w, lagMin: null, seen: null };
+  }
+
   /*
    * The wind at the Earth at time t: { v, n, bz, bt, temp, pd, mach, source, lagMin, seen }.
    * From L1 where L1 has seen it (source 'l1'; seen is when it passed L1), otherwise the
-   * model's series ('model', Bz 0). Null when neither has anything.
+   * model's series ('model'; Bz null, or easing to zero from L1's last reading through
+   * the handover, while blend is above zero). Null when neither has anything.
    * l1 is { wind: [{ time, speed, density, temp }], mag: [{ time, bt, bz }] }, oldest first.
    */
   function upstream(t, l1) {
@@ -581,22 +623,16 @@
         var lag = L1_KM / guess * 1000;
         var seen = t - lag;
         if (seen <= latest + 5 * 60000 && seen >= +wind[0].time) {
-          var v = windowed(wind, seen, WINDOW, function (r) { return r.speed; });
-          var n = windowed(wind, seen, WINDOW, function (r) { return r.density; });
-          if (v > 0 && n > 0) {
-            var temp = windowed(wind, seen, WINDOW, function (r) { return r.temp; });
-            var bz = mag && mag.length ? windowed(mag, seen, WINDOW, function (r) { return r.bz; }) : null;
-            var bt = mag && mag.length ? windowed(mag, seen, WINDOW, function (r) { return r.bt; }) : null;
-            return { v: v, n: n, bz: bz, bt: bt, temp: temp, pd: pressure(n, v), mach: mach(v, n, bt, temp),
-              source: 'l1', lagMin: lag / 60000, seen: seen };
-          }
+          var got = fromL1(wind, mag, seen, lag);
+          if (got) { return got; }
         }
       }
     }
     var e = earthAt(t);
     if (e && e.speed > 0 && e.density > 0) {
-      return { v: e.speed, n: e.density, bz: null, bt: e.b, temp: e.temperature, pd: pressure(e.density, e.speed),
-        mach: mach(e.speed, e.density, e.b, e.temperature), source: 'model', lagMin: null, seen: null };
+      return handover(t, e, wind, mag) || { v: e.speed, n: e.density, bz: null, bt: e.b, temp: e.temperature,
+        pd: pressure(e.density, e.speed), mach: mach(e.speed, e.density, e.b, e.temperature), source: 'model',
+        blend: 0, lagMin: null, seen: null };
     }
     return null;
   }
@@ -614,6 +650,7 @@
     dipoleTilt: dipoleTilt,
     flow: flow,
     upstream: upstream,
+    HANDOVER: HANDOVER,
     L1_KM: L1_KM,
     FIELD_LMAX: FIELD_LMAX,
     // the planets
