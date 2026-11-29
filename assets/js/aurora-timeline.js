@@ -16,9 +16,11 @@
  *
  * Live is the default and the place the thumb rests. Dragging within SNAP of now
  * lets go back to live; "Live" does the same from anywhere. Play runs at PLAY_RATE,
- * the pace of MagIE's 72-hour video in 24 seconds, and stops at the end; under
- * reduced motion it steps a slot at a time instead of gliding. In the Sun view, which
- * has only the past day's pictures, it plays that day up to now and returns to live.
+ * the pace of MagIE's 72-hour video in 24 seconds, from wherever the thumb is (from
+ * live, from now; at the end, from the start), through now without a jump, and stops
+ * at the end; under reduced motion it steps a slot at a time instead of gliding. In
+ * the Sun view, which has only the past day's images, it plays that day up to now and
+ * returns to live.
  */
 (function () {
   'use strict';
@@ -383,8 +385,10 @@
       pendingStart = Math.max(t0, Date.now() - BACK);
       sunFeeds().forEach(function (F) { F.from(pendingStart); });
     } else {
-      if (cur >= t1 - MIN) { cur = Date.now(); }
-      Model.setTime(Math.max(cur, Date.now() + SNAP + MIN));
+      // From wherever the slider stands, back or ahead, on through now without a
+      // jump (live, from now); at the very end, from the start again.
+      if (cur >= t1 - MIN) { cur = t0; }
+      Model.setTime(cur);
     }
     Model.load().catch(function () { /* stays live */ });
     playing = true;

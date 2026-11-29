@@ -516,7 +516,10 @@
       : up.source === 'l1'
         ? 'Measured at L1 at ' + clock(new Date(up.seen)) + ', ' + Math.round(up.lagMin) + ' min before it reaches Earth. Bz '
           + (up.bz === null ? 'no data (taken as 0).' : signed(up.bz, 1) + ' nT.')
-        : 'From NOAA’s WSA-Enlil model at Earth: L1 hasn’t measured this wind yet. Bz taken as 0.');
+        : up.blend > 0.02
+          ? 'NOAA’s WSA-Enlil model at Earth, blended in from L1’s last measurement over '
+            + Math.round(Wind.HANDOVER / 3600000) + ' h. Bz ' + (up.bz === null ? 'taken as 0.' : signed(up.bz, 1) + ' nT, easing to 0.')
+          : 'From NOAA’s WSA-Enlil model at Earth: L1 hasn’t measured this wind yet. Bz taken as 0.');
     var old = live && (!up || up.source !== 'l1') ? false : live && Data.isStale('wind');
     ['wind-verdict', 'up-speed', 'up-density', 'up-pressure', 'mp-standoff', 'bs-standoff', 'up-mach'].forEach(function (n) { stale(n, old); });
   }
@@ -574,7 +577,8 @@
         return;
       }
       if (up.source === 'model') {
-        line('<span class="tag tag-model">Modelled</span>', live ? 'arriving now' : relative(at), 'WSA-Enlil at Earth');
+        line('<span class="tag tag-model">Modelled</span>', live ? 'arriving now' : relative(at),
+          up.blend > 0.02 ? 'WSA-Enlil, blended from L1' : 'WSA-Enlil at Earth');
         stale('times', Wind.stale());
       } else {
         line(live ? '<span class="tag">Live</span>' : '<span class="tag tag-model">Measured</span>',

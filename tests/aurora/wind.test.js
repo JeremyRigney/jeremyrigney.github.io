@@ -356,13 +356,24 @@ test('the wind at the Earth is what passed L1 its own travel time ago', function
   eq(W.upstream(t0 + 225 * MIN, data).source, 'l1');
 });
 
-test('past what L1 has seen, the model stands in, and says nothing of Bz', function () {
+test('past what L1 has seen, the model takes over from the last measurement', function () {
   tinyRun();
   var t0 = Date.parse('2026-11-11T00:00:00Z'), MIN = 60000;
-  var up = W.upstream(t0 + 239 * MIN, l1(t0)); // 59 minutes past L1's latest
+  // L1's latest is minute 180 at 500 km/s, so it reaches the Earth at minute 230; L1's
+  // record is read to five minutes past it, so the model takes over from minute 236.
+  var up = W.upstream(t0 + 236 * MIN, l1(t0));
   eq(up.source, 'model');
-  isNull(up.bz);
-  near(up.v, 600, 1e-9, 'the series has a gap just before; it takes the side it has');
+  ok(up.blend > 0.99, 'all but wholly L1 at the handover');
+  near(up.v, 500, 1, 'the speed carries on from L1, not the model\'s 600');
+  near(up.n, 10, 0.1, 'and the density');
+  near(up.bz, -5, 0.05, 'Bz from its last reading');
+  var later = W.upstream(t0 + 239 * MIN, l1(t0));
+  ok(later.blend < up.blend && later.blend > 0, 'easing toward the model');
+  ok(later.bz > up.bz && later.bz < 0, 'Bz easing toward zero');
+  var alone = W.upstream(t0 + 239 * MIN, null);
+  near(alone.v, 600, 1e-9, 'without L1, the model as it is');
+  isNull(alone.bz, 'and nothing of Bz');
+  eq(alone.blend, 0);
   isNull(W.upstream(t0 + 20 * 3600000, l1(t0)), 'beyond both');
   eq(W.upstream(t0 + 60 * MIN, null).source, 'model', 'no L1 at all');
 });
