@@ -332,6 +332,13 @@ button {
   display: none;
 }
 
+/* Hovering a region's ring tells more (aurora-sun-view.js); nothing to hover by touch. */
+@media (hover: none) {
+  .hover-hint {
+    display: none;
+  }
+}
+
 .card-more .gauges + .card-note {
   margin-top: var(--s-4);
 }
@@ -2187,7 +2194,7 @@ body[data-sun="corona"] .legend-disc {
   display: none;
 }
 
-body[data-view="sun"] .legend > :is(.legend-seen, .legend-prob, .legend-model, .dock-more) {
+body[data-view="sun"] .legend > :is(.legend-seen, .legend-prob, .legend-model) {
   display: none;
 }
 
@@ -2466,6 +2473,12 @@ body:is([data-view="wind"], [data-view="l1"]) .legend-bar-wind {
     max-height: max(10rem, calc(100svh - var(--header-h) - var(--dock-space) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--s-5)));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /* The Sun's key has the longest note, and opened, the legend's own title stands over
+     it: 4rem less, so the whole card stops below the top capsule's foot. */
+  .dock #legend-note-goes {
+    max-height: max(8rem, calc(100svh - var(--header-h) - var(--dock-space) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--s-5) - 4rem));
   }
 
   .timeline {

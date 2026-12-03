@@ -206,3 +206,50 @@ test('the accent: a delta group, or an M-class chance of 20% or more', function 
   ok(regionsByNum(s.regions, 4585).delta, 'parsed as a delta');
   eq(regionsByNum(s.regions, 4585).cls, 'βγδ');
 });
+
+/* What a hover says (aurora-sun-view.js draws it on the desktop). */
+var REGIONS_DAY = 86400000;
+
+test('each mark knows its longitude at the time shown, NOAA\'s at the epoch', function () {
+  var s = R.parse(REGIONS_SRS);
+  var at = R.positionsOf(s, null, s.epoch);
+  eq(at.map(function (m) { return Math.round(m.now.lonW * 100) / 100; }), [-5, -42, 34, 20], 'at the epoch');
+  var next = R.positionsOf(s, null, s.epoch + REGIONS_DAY);
+  near(next[0].now.lonW - at[0].now.lonW, 13.3, 0.15, 'a day on, west');
+  eq(next[0].now.lat, 5, 'latitude kept');
+});
+
+test('days until a region turns off the west limb', function () {
+  near(R.limbDays(6, 47), 3.2, 0.1, 'W47');
+  ok(R.limbDays(9, 88) < 1, 'W88, under a day');
+  ok(R.limbDays(60, 0) > R.limbDays(0, 0), 'slower toward the poles');
+});
+
+test('an area against the Earth\'s surface, roughly', function () {
+  eq(R.earthShare(80), ' (≈ half Earth’s surface)');
+  eq(R.earthShare(40), ' (≈ a quarter of Earth’s surface)');
+  eq(R.earthShare(250), ' (≈ Earth’s surface)');
+  eq(R.earthShare(1000), ' (≈ 6× Earth’s surface)');
+  eq(R.earthShare(10), '');
+  eq(R.earthShare(null), '');
+});
+
+test('a hovered region: its flare chances, spots and size, and where it is', function () {
+  var s = R.parse(REGIONS_SRS), probs = { 4585: { c: 60, m: 15, x: 5 } };
+  var m = R.positionsOf(s, probs, s.epoch + REGIONS_DAY).filter(function (q) { return q.region.num === 4585; })[0];
+  eq(R.lines(m.region, probs, m.now), [
+    'Flare chance  C 60% · M 15% · X 5%',
+    '8 spots · 100 millionths (≈ half Earth’s surface)',
+    'N10 W47 now · off the west limb in ~3 days'
+  ]);
+  eq(R.lines(m.region, null, m.now).length, 2, 'no flare line without NOAA\'s chances');
+  eq(R.lines({ num: 1, spots: 1, area: 10, plage: false }, { 1: { c: 5, m: null, x: null } }, { lat: -3, lonW: 88 }),
+    ['Flare chance  C 5% · M – · X –', '1 spot · 10 millionths', 'S03 W88 now · off the west limb within a day']);
+});
+
+test('a hovered plage has no spots to tell', function () {
+  var s = R.parse(REGIONS_SRS);
+  var m = R.positionsOf(s, null, s.epoch).filter(function (q) { return q.region.plage; })[0];
+  eq(R.lines(m.region, null, m.now), ['Plage, no spots', 'N18 W20 now · off the west limb in ~5 days']);
+  eq(R.placeText(-0.4, -0.4), 'N00 W00', 'rounds to the place');
+});

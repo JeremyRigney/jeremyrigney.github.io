@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="assets/css/aurora.css?v=20261203a" />
+  <link rel="stylesheet" href="assets/css/aurora.css?v=20261203b" />
 
   <!-- Cookie consent: sets the Consent Mode defaults, so it must come before the Google tag -->
   <link rel="stylesheet" href="assets/css/consent.css?v=20261008" />
@@ -185,8 +185,6 @@
         <p class="card-note"><b>SUVI</b> on GOES-19 images the Sun in extreme UV every 4 minutes. At <b>171&nbsp;&Aring;</b> it shows coronal loops at ~600,000&nbsp;K. Dark areas are <b>coronal holes</b>, the source of fast wind that reaches Earth 2&ndash;4 days later.</p>
         <p class="card-note"><b>Corona</b> adds <b>CCOR-1</b>, the coronagraph on the same spacecraft, every 15 minutes, in white (NOAA shows it in blue). Its occulter hides the inner 4.5 solar radii; its arm casts the dark band. CMEs show as bright fronts moving out.</p>
         <p class="card-note">The slider plays NOAA&rsquo;s last 24 hours. The far side, unseen from GOES, is a plain glow.</p>
-        <p class="card-note"><b>Rings</b> mark NOAA&rsquo;s numbered sunspot regions, sized by spot area, with their magnetic class (&alpha; simplest to &beta;&gamma;&delta; most tangled). Faint dots are plage without spots. <b>Lilac</b> rings are &delta; regions or have an M-class flare chance of 20% or more. Each is turned with the Sun&rsquo;s rotation to the time shown.</p>
-        <p class="card-note" data-bind="goes-regions"></p>
         <p class="card-meta" data-bind="goes-frames">&nbsp;</p>
         <p class="card-links"><a href="https://www.swpc.noaa.gov/products/goes-solar-ultraviolet-imager-suvi" target="_blank" rel="noopener">SUVI</a><a href="https://www.swpc.noaa.gov/products/coronagraph" target="_blank" rel="noopener">Coronagraph</a><a href="https://www.spaceweather.gov/products/solar-region-summary" target="_blank" rel="noopener">Solar regions</a><a href="https://www.swpc.noaa.gov/phenomena/coronal-holes" target="_blank" rel="noopener">Coronal holes</a></p>
       </div>
@@ -381,7 +379,7 @@
     </div>
 
     <aside class="card legend" id="legend" aria-label="Legend">
-      <button type="button" class="more dock-more" aria-expanded="false" aria-controls="legend-note-seen legend-note-prob legend-note-wind"><span class="visually-hidden">About the colours</span></button>
+      <button type="button" class="more dock-more" aria-expanded="false" aria-controls="legend-note-seen legend-note-prob legend-note-wind legend-note-goes"><span class="visually-hidden">About the colours</span></button>
       <div class="legend-seen">
         <p class="card-title">Brightness</p>
         <p class="card-meta">kR at 557.7&nbsp;nm, drawn &times;<span data-bind="gain-text">20,000</span></p>
@@ -399,6 +397,10 @@
       <div class="legend-goes">
         <p class="card-title"><span class="legend-disc">The Sun at 171&nbsp;&Aring;</span><span class="legend-corona">The Sun and its corona</span></p>
         <p class="card-meta"><span class="legend-disc">GOES-19 SUVI, in NOAA&rsquo;s colours</span><span class="legend-corona">SUVI at 171&nbsp;&Aring;, CCOR-1 in white light</span></p>
+        <div class="card-more" id="legend-note-goes" hidden>
+          <p class="card-note"><b>Rings</b> mark NOAA&rsquo;s numbered sunspot regions, sized by spot area, with their magnetic class (&alpha; simplest to &beta;&gamma;&delta; most tangled). Faint dots are plage without spots. <b>Lilac</b> rings are &delta; regions or have an M-class flare chance of 20% or more. Each is turned with the Sun&rsquo;s rotation to the time shown. They show with the disc, not the corona.<span class="hover-hint"> Hover a ring for its flare chances, size and where it&rsquo;s headed.</span></p>
+          <p class="card-note" data-bind="goes-regions"></p>
+        </div>
       </div>
       <div class="legend-wind">
         <p class="card-title">Wind speed</p>
@@ -429,8 +431,8 @@
   <script src="assets/js/aurora-wind.js?v=20261129a"></script>
   <script src="assets/js/aurora-wind-view.js?v=20261119f"></script>
   <script src="assets/js/aurora-sun.js?v=20261119b"></script>
-  <script src="assets/js/aurora-regions.js?v=20261203a"></script>
-  <script src="assets/js/aurora-sun-view.js?v=20261203a"></script>
+  <script src="assets/js/aurora-regions.js?v=20261203b"></script>
+  <script src="assets/js/aurora-sun-view.js?v=20261203b"></script>
   <script src="assets/js/aurora-hud.js?v=20261203a"></script>
   <script src="assets/js/aurora-charts.js?v=20261119a"></script>
   <script src="assets/js/aurora-timeline.js?v=20261129a"></script>

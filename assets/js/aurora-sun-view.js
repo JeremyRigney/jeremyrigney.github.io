@@ -34,6 +34,9 @@
  * more, is ringed in the accent. Each is haloed in the ground's colour, as the wind
  * view's labels are: neither the bone nor the lilac stands off the picture's bright
  * amber by brightness alone. They show only with the disc large, on its pictured half.
+ * On a desktop, the pointer over one tells more in place, under its name: its flare
+ * chances, its spots and size, and where it is and how soon it turns out of view. The
+ * others dim meanwhile. There is no box, as the charts have none.
  */
 (function () {
   'use strict';
@@ -63,6 +66,8 @@
   var MARK_PX = [40, 75]; // a phone's Sun is ~85 px; with the corona on, ~22
   var RING = [0.03, 1.6, 5, 22];
   var PLAGE = 0.55;
+  // A hovered region's lines: their spacing (px), and how much the others dim.
+  var HOVER_LINE = 15, HOVER_DIM = 0.45;
 
   function smooth(e0, e1, x) {
     var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -426,14 +431,74 @@
     ctx.fillText(text, x0, y);
   }
 
+  // A name and the lines under it while hovered, laid out right of the mark (left, if
+  // that would leave the screen) and kept clear of the dock: { x0, y0, w, rows }.
+  function hoverLayout(ctx, scene, d, name, rows) {
+    ctx.font = '500 11px ' + scene.colors.font;
+    if ('letterSpacing' in ctx) { ctx.letterSpacing = '0.6px'; }
+    var wd = ctx.measureText(name).width;
+    ctx.font = '400 11px ' + scene.colors.font;
+    if ('letterSpacing' in ctx) { ctx.letterSpacing = '0.3px'; }
+    rows.forEach(function (t) { wd = Math.max(wd, ctx.measureText(t).width); });
+    var x0 = d.x + d.gap + wd > scene.w - 8 ? d.x - d.gap - wd : d.x + d.gap;
+    var floor = (scene.clearBottom > scene.clearTop ? scene.clearBottom : scene.h) - 10;
+    var y0 = Math.min(d.y, floor - rows.length * HOVER_LINE);
+    return { x0: x0, y0: y0, w: wd, rows: rows };
+  }
+
+  function haloText(ctx, scene, text, x, y, color, a) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = rgba(scene.colors.night, 0.85 * a);
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = rgba(color, a);
+    ctx.fillText(text, x, y);
+  }
+
+  // One region's mark, and its name if there is room for it.
+  function drawMark(ctx, scene, placed, d, a) {
+    var r = d.m.region;
+    if (r.plage) { dot(ctx, scene, d.x, d.y, 2.5, d.color, a); } else { ring(ctx, scene, d.x, d.y, d.px, d.color, a); }
+    if (scene.fontsReady) { named(ctx, scene, placed, d.name, d.x, d.y, d.gap, d.color, a); }
+  }
+
+  // The hovered one: its mark bolder, its name, and its lines under it.
+  function drawHovered(ctx, scene, d, at) {
+    var r = d.m.region, a = d.a;
+    if (r.plage) {
+      dot(ctx, scene, d.x, d.y, 3, d.color, Math.max(a, 0.9));
+    } else {
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.px, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = rgba(scene.colors.night, 0.7 * a);
+      ctx.stroke();
+      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = rgba(d.color, a);
+      ctx.stroke();
+    }
+    if (!scene.fontsReady) { return; }
+    ctx.textBaseline = 'middle';
+    ctx.font = '500 11px ' + scene.colors.font;
+    if ('letterSpacing' in ctx) { ctx.letterSpacing = '0.6px'; }
+    haloText(ctx, scene, d.name, at.x0, at.y0, d.color, a);
+    ctx.font = '400 11px ' + scene.colors.font;
+    if ('letterSpacing' in ctx) { ctx.letterSpacing = '0.3px'; }
+    at.rows.forEach(function (t, i) { haloText(ctx, scene, t, at.x0, at.y0 + (i + 1) * HOVER_LINE, scene.colors.ink, 0.95 * a); });
+  }
+
   /*
    * Each region where it is at the time shown (a unit vector: x toward the Earth, y
    * solar west, z north), set on the disc as the shader lays the picture on it: GOES's
    * picture is (y, -z), so a point p is at the lens's right and up of it, from the
    * Sun's centre, in solar radii. Only on the half the picture covers and the camera
-   * sees, fading toward either edge.
+   * sees, fading toward either edge. Where each was drawn is kept for the pointer.
    */
+  var marks = []; // { num, x, y, hit } as last drawn, for the hover
+  var hoverNum = null; // the region under the pointer
+
   function overlay(ctx, scene) {
+    marks = [];
     if (!Regions) { return; }
     var rPx = SUN_RE * scene.pxPerRe;
     var alpha = smooth(MARK_PX[0], MARK_PX[1], rPx) * scene.dim;
@@ -441,11 +506,11 @@
     var list = Regions.positions(scene.time);
     if (!list.length) { return; }
     var h = scene.helio, C = scene.colors, accent = C.accent || C.ink;
-    var placed = [];
     // Regions with spots before plage, the larger first, so that their names win.
     list.sort(function (m, n) {
       return (m.region.plage ? 1 : 0) - (n.region.plage ? 1 : 0) || (n.region.area || 0) - (m.region.area || 0);
     });
+    var drawn = [], hot = null;
     list.forEach(function (m) {
       var p = m.p, r = m.region;
       var facing = Geo.dot(p, h.back);
@@ -453,23 +518,33 @@
       if (a < 0.02) { return; }
       var x = scene.sunX + rPx * Geo.dot(p, h.right), y = scene.sunY - rPx * Geo.dot(p, h.up);
       if (x < -40 || x > scene.w + 40 || y < -40 || y > scene.h + 40) { return; }
-      var color = m.accent ? accent : C.ink;
-      if (r.plage) {
-        a *= PLAGE;
-        dot(ctx, scene, x, y, 2.5, color, a);
-        if (scene.fontsReady) { named(ctx, scene, placed, String(r.num), x, y, 7, color, a); }
-        return;
+      var px = 2.5;
+      if (!r.plage) {
+        var size = RING[0] + RING[1] * Math.sqrt(2e-6 * Math.max(0, r.area || 0));
+        px = Math.max(RING[2], Math.min(RING[3], size * rPx));
       }
-      var size = RING[0] + RING[1] * Math.sqrt(2e-6 * Math.max(0, r.area || 0));
-      var px = Math.max(RING[2], Math.min(RING[3], size * rPx));
-      ring(ctx, scene, x, y, px, color, a);
-      if (scene.fontsReady) { named(ctx, scene, placed, r.num + (r.cls ? ' ' + r.cls : ''), x, y, px + 5, color, a); }
+      var d = { m: m, x: x, y: y, px: px, gap: r.plage ? 7 : px + 5, a: r.plage ? a * PLAGE : a,
+        color: m.accent ? accent : C.ink, name: r.plage ? String(r.num) : r.num + (r.cls ? ' ' + r.cls : '') };
+      drawn.push(d);
+      if (a >= 0.3) { marks.push({ num: r.num, x: x, y: y, hit: Math.max(px + 4, 10) }); }
+      if (r.num === hoverNum) { hot = d; }
     });
+    // The hovered one's lines are laid out first, so other names keep clear of them.
+    var placed = [], at = null;
+    if (hot && scene.fontsReady) {
+      at = hoverLayout(ctx, scene, hot, hot.name, Regions.lines(hot.m.region, Regions.state.probs, hot.m.now));
+      placed.push({ x0: at.x0 - 3, x1: at.x0 + at.w + 3, y0: at.y0 - 8, y1: at.y0 + at.rows.length * HOVER_LINE + 8 });
+    }
+    drawn.forEach(function (d) {
+      if (d !== hot) { drawMark(ctx, scene, placed, d, hot ? d.a * HOVER_DIM : d.a); }
+    });
+    if (hot) { drawHovered(ctx, scene, hot, at); }
   }
 
-  // The marks also follow each new read of NOAA's files and, by the five minutes, the time.
+  // The marks also follow each new read of NOAA's files, by the five minutes the time,
+  // and the pointer from one to another.
   function overlayKey(scene) {
-    return [Regions ? Regions.state.version : 0, Math.round(scene.time / 300000), scene.fontsReady].join();
+    return [Regions ? Regions.state.version : 0, Math.round(scene.time / 300000), scene.fontsReady, hoverNum].join();
   }
 
   Globe.addLayer({ init: init, draw: draw, overlay: overlay, overlayKey: overlayKey, moving: moving });
@@ -493,6 +568,24 @@
     return ds <= de ? 'sun' : 'l1';
   }
 
+  /*
+   * In the sun view, on a desktop, the region whose mark is under the pointer (nearest,
+   * if two overlap), or null. Nothing to click: the cursor stays as it is.
+   */
+  var finePointer = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+
+  function hovering(e) {
+    var sc = Globe.scene;
+    if (!finePointer || !finePointer.matches || !sc || sc.view !== 'sun') { return null; }
+    if (e.target && e.target.closest && e.target.closest('a, button, input, select, textarea, .card, .top-seg')) { return null; }
+    var best = null, bestD = Infinity;
+    marks.forEach(function (k) {
+      var dd = Math.hypot(e.clientX - k.x, e.clientY - k.y);
+      if (dd <= k.hit && dd < bestD) { best = k.num; bestD = dd; }
+    });
+    return best;
+  }
+
   if (stage) {
     var downAt = null;
     stage.addEventListener('pointerdown', function (e) { downAt = { x: e.clientX, y: e.clientY }; });
@@ -505,7 +598,9 @@
       if (e.pointerType !== 'mouse') { return; }
       var go = target(e);
       stage.style.cursor = go ? 'pointer' : '';
+      hoverNum = hovering(e);
     });
+    stage.addEventListener('pointerleave', function () { hoverNum = null; });
   }
 
   // What the page's panels say about the frame on show (aurora-hud.js).

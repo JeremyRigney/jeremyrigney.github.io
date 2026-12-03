@@ -200,13 +200,27 @@
   }
 
   // A place at the epoch (axes a) dt days on (axes b): see place().
-  function placeWith(a, b, lat, lonW, dt) {
+  // A place at the epoch (axes a), turned dt days on: a unit vector in the ecliptic.
+  function turned(a, lat, lonW, dt) {
     var la = lat * DEG, lo = lonW * DEG, cl = Math.cos(la);
     var cx = cl * Math.cos(lo), cy = cl * Math.sin(lo), cz = Math.sin(la);
     var v = [0, 1, 2].map(function (i) { return cx * a.x[i] + cy * a.y[i] + cz * a.k[i]; });
-    v = turn(v, a.k, rate(lat) * dt * DEG);
+    return turn(v, a.k, rate(lat) * dt * DEG);
+  }
+
+  // That vector as seen from the Earth at the time of axes b: see place().
+  function seen(v, b) {
     var north = Geo.cross(b.e, b.y);
     return [Geo.dot(v, b.e), Geo.dot(v, b.y), Geo.dot(v, north)];
+  }
+
+  // Its Stonyhurst longitude then, degrees west of the central meridian.
+  function lonWOf(v, b) {
+    return Math.atan2(Geo.dot(v, b.y), Geo.dot(v, b.x)) / DEG;
+  }
+
+  function placeWith(a, b, lat, lonW, dt) {
+    return seen(turned(a, lat, lonW, dt), b);
   }
 
   /*
@@ -224,14 +238,70 @@
     return epoch !== null && epoch !== undefined && t - epoch <= STALE;
   }
 
-  // A summary's regions and plages at t, each { region, p, accent }; none if it is not
-  // to be shown then.
+  // A summary's regions and plages at t, each { region, p, now, accent }, now being its
+  // Stonyhurst place then ({ lat, lonW }); none if it is not to be shown then.
   function positions(srs, probs, t) {
     if (!srs || !shown(srs.epoch, t)) { return []; }
     var a = axes(srs.epoch), b = axes(t), dt = days(srs.epoch, t);
     return srs.regions.concat(srs.plages).map(function (r) {
-      return { region: r, p: placeWith(a, b, r.lat, r.lonW, dt), accent: accent(r, probs) };
+      var v = turned(a, r.lat, r.lonW, dt);
+      return { region: r, p: seen(v, b), now: { lat: r.lat, lonW: lonWOf(v, b) }, accent: accent(r, probs) };
     });
+  }
+
+  /* ---------- What a hover says ---------- */
+
+  var EARTH_RATE = 0.9856; // degrees a day: the Earth round the Sun, which the Sun's turn is seen less
+  var MSH_EARTHS = 0.005962; // a millionth of the Sun's hemisphere (3.04 million km2), in Earth's surfaces
+
+  // Days until a place turns off the west limb, as seen from the Earth.
+  function limbDays(lat, lonW) {
+    return (90 - lonW) / (rate(lat) - EARTH_RATE);
+  }
+
+  // An area in millionths of the hemisphere against the Earth's surface, roughly; none
+  // for the small.
+  function earthShare(area) {
+    var f = (area || 0) * MSH_EARTHS;
+    if (f >= 1.5) { return ' (≈ ' + Math.round(f) + '× Earth’s surface)'; }
+    if (f >= 0.75) { return ' (≈ Earth’s surface)'; }
+    if (f >= 0.375) { return ' (≈ half Earth’s surface)'; }
+    if (f >= 0.18) { return ' (≈ a quarter of Earth’s surface)'; }
+    return '';
+  }
+
+  // "N06 W47", as NOAA writes a place, with a space.
+  function placeText(lat, lonW) {
+    var la = Math.round(lat), lo = Math.round(lonW);
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return (la < 0 ? 'S' : 'N') + pad(Math.abs(la)) + ' ' + (lo < 0 ? 'E' : 'W') + pad(Math.abs(lo));
+  }
+
+  /*
+   * A region's lines under its name while hovered: its flare chances (if NOAA's JSON has
+   * it), its spots and size, and where it is at the time shown (now, from positions())
+   * and how soon it turns out of view.
+   */
+  function lines(r, probs, now) {
+    var out = [], p = probs && probs[r.num];
+    if (p && (p.c !== null || p.m !== null || p.x !== null)) {
+      var pc = function (v) { return v === null ? '–' : v + '%'; };
+      out.push('Flare chance  C ' + pc(p.c) + ' · M ' + pc(p.m) + ' · X ' + pc(p.x));
+    }
+    if (r.plage) {
+      out.push('Plage, no spots');
+    } else {
+      var parts = [];
+      if (r.spots !== null && r.spots !== undefined) { parts.push(r.spots + (r.spots === 1 ? ' spot' : ' spots')); }
+      if (r.area) { parts.push(r.area + ' millionths' + earthShare(r.area)); }
+      if (parts.length) { out.push(parts.join(' · ')); }
+    }
+    if (now) {
+      var d = limbDays(now.lat, now.lonW);
+      out.push(placeText(now.lat, now.lonW) + ' now · off the west limb '
+        + (d < 1 ? 'within a day' : 'in ~' + Math.round(d) + (Math.round(d) === 1 ? ' day' : ' days')));
+    }
+    return out;
   }
 
   /* ---------- Loading ---------- */
@@ -302,6 +372,10 @@
     place: place,
     shown: shown,
     positionsOf: positions,
+    limbDays: limbDays,
+    earthShare: earthShare,
+    placeText: placeText,
+    lines: lines,
     positions: function (t) { return positions(state.srs, state.probs, t); },
     want: want
   };
