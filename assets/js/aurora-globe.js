@@ -31,7 +31,9 @@
  *   south    the southern half hanging from the top;
  *   drivers  smaller and dimmed behind the charts.
  *
- * From north down, north stays up and a sideways drag adds a spin in longitude. Above
+ * From north down, north stays up and a sideways drag adds a spin in longitude. Coming
+ * in from the wind view the camera keeps to the Sun's side-on framing until the globe
+ * fills the screen, then turns to Ireland (TURN_PX), spin and all. Above
  * it the size runs through four decades, so size is eased as its logarithm, and what
  * is drawn around the Earth belongs to layers (aurora-wind-view.js) that register
  * with addLayer() and are handed this frame's scene: where the Earth is on screen,
@@ -182,6 +184,13 @@
   // decade, where the Sun comes into frame. ZOOM_EASE is the exponent of that ease.
   var RISE_SPAN = [0.3, 0.95];
   var ZOOM_EASE = 2.2;
+  // From the wind view in to the north the camera keeps the Sun's framing (side-on, the
+  // Sun to the left) while the magnetosphere and the wind round it are drawn, and turns
+  // to the north's (Ireland ahead, the pole up) as the globe's radius grows across
+  // TURN_PX, in CSS px: after they have faded (aurora-wind-view.js, MAG_OUT). Ireland
+  // can be any way round from the Sun, by the hour and by a spin, so a turn spread over
+  // the whole zoom swung the magnetosphere, which faces the Sun, round to end-on.
+  var TURN_PX = [90, 640];
   // From the system view into the sun view the camera comes round from the ecliptic's
   // north to the Earth's side of the Sun, so that it ends looking at the Sun along the
   // Sun-Earth line, as GOES does. It is one turn, at an even rate with the zoom (see
@@ -197,9 +206,10 @@
   // However quickly the page is scrolled (a snap carries a whole view in a fraction of
   // a second), the camera keeps to these paces, in views a second: through the rise,
   // slow enough to watch it turn; through the zoom out to the planets a little quicker;
-  // into the Sun, where the camera comes round to the Earth's side, slower again;
-  // elsewhere about as fast as a snap.
-  var PACE_RISE = 0.4, PACE_ZOOM = 0.5, PACE_SUN = 0.3, PACE = 4;
+  // into the Sun, where the camera comes round to the Earth's side, slower again; in
+  // from the wind view to the north, where the globe turns to Ireland (TURN_PX), quick
+  // but not so quick that the turn is a flick; elsewhere about as fast as a snap.
+  var PACE_RISE = 0.4, PACE_ZOOM = 0.5, PACE_SUN = 0.3, PACE_LAND = 1.2, PACE = 4;
   var PACE_EASE = 4; // per second: how it slows into a view, and gathers speed
 
   // The globe's fine lines (graticule, contours, coasts, labels) fade out between these
@@ -1265,10 +1275,11 @@
   // turn is how far it has come round, about the ecliptic's north, from the dusk side
   // (0) to the Earth's side of the Sun (1): with tilt 0 as well, it looks at the Sun from
   // the Earth. cx, cy always place the Earth.
-  var cam = { lat: VIEWS.north.lat, lon: VIEWS.north.lon, roll: 0, cx: 0.5, cy: 1, ls: Math.log(VIEWS.north.size), size: VIEWS.north.size, dim: 1, tilt: 0, turn: 0, corona: 0 };
-  var target = { lat: cam.lat, lon: cam.lon, roll: 0, cx: cam.cx, cy: cam.cy, ls: cam.ls, dim: cam.dim, tilt: 0, turn: 0, corona: 0,
-    anchor: false, sx: 0, sy: 0, space: 0 }; // anchor: held on the Sun at sx, sy; space: see followSun
-  var KEYS = ['lat', 'lon', 'roll', 'cx', 'cy', 'ls', 'dim', 'tilt', 'turn', 'corona'];
+  // spun is how much of a spin from the north view shows (see aim and applyCamera).
+  var cam = { lat: VIEWS.north.lat, lon: VIEWS.north.lon, roll: 0, cx: 0.5, cy: 1, ls: Math.log(VIEWS.north.size), size: VIEWS.north.size, dim: 1, tilt: 0, turn: 0, corona: 0, spun: 1 };
+  var target = { lat: cam.lat, lon: cam.lon, roll: 0, cx: cam.cx, cy: cam.cy, ls: cam.ls, dim: cam.dim, tilt: 0, turn: 0, corona: 0, spun: 1,
+    anchor: false, sx: 0, sy: 0, space: 0, land: null }; // anchor: held on the Sun at sx, sy; space: see followSun; land: see aim
+  var KEYS = ['lat', 'lon', 'roll', 'cx', 'cy', 'ls', 'dim', 'tilt', 'turn', 'corona', 'spun'];
   var spin = 0, spinVel = 0; // degrees, degrees per second
   var resetFrom = null, resetT = 0;
   var progress = NORTH;
@@ -1543,13 +1554,15 @@
   // The framing that position asks for. Worked out every frame, not only on a scroll:
   // the views from space follow the Sun, which the time slider can move.
   // The pace allowed at a position: slow through the rise between the L1 and wind
-  // views and the turn into the Sun, a little quicker through the zoom out to the planets.
+  // views and the turn into the Sun, a little quicker through the zoom out to the planets,
+  // quicker again through the turn into the north.
   function paceAt(at) {
     var i = Math.min(ids.length - 2, Math.floor(at));
     if (i < 0) { return PACE; }
     if (ids[i] === 'l1' && ids[i + 1] === 'wind') { return PACE_RISE; }
     if (ids[i] === 'system' && ids[i + 1] === 'l1') { return PACE_ZOOM; }
     if (ids[i] === 'sun' && ids[i + 1] === 'system') { return PACE_SUN; }
+    if (ids[i] === 'wind' && ids[i + 1] === 'north') { return PACE_LAND; }
     return PACE;
   }
 
@@ -1585,24 +1598,54 @@
 
   var SPACE = { sun: true, system: true, l1: true, wind: true };
 
+  // How far the camera has turned from the wind view's framing to the north's at the
+  // scale e^ls, between theirs (as logs, lsA and lsB): smoothly across TURN_PX of the
+  // globe's radius, stretched to run 0 to 1 whatever the screen, or evenly in the scale
+  // where the north view is too small for that.
+  function landing(lsA, lsB, ls) {
+    var f = frame();
+    function by(x) { return smooth(TURN_PX[0], TURN_PX[1], Math.exp(x) * f); }
+    var s0 = by(lsA), s1 = by(lsB), u;
+    if (s1 - s0 >= 0.2) { u = (by(ls) - s0) / (s1 - s0); }
+    else { u = Math.abs(lsB - lsA) > 1e-6 ? (ls - lsA) / (lsB - lsA) : 1; }
+    return Math.max(0, Math.min(1, u));
+  }
+
+  // The way the camera faces (lat, lon, roll, spun), set on into, o of the way from
+  // framing a to framing b. A spin shows from the north view down (sa, sb: 1 there) and
+  // comes and goes with the turn; its longitude is part of the turn, so the camera goes
+  // the short way round to the spun view.
+  function face(into, a, b, sa, sb, o) {
+    var la = a.lon + spin * sa;
+    into.spun = sa + (sb - sa) * o;
+    into.lat = a.lat + (b.lat - a.lat) * o;
+    into.lon = wrap180(la + wrap180(b.lon + spin * sb - la) * o - spin * into.spun);
+    into.roll = a.roll + wrap180(b.roll - a.roll) * o;
+  }
+
   function aim() {
     var at = reducedMotion ? Math.round(progress) : shownAt;
     var i0 = Math.min(ids.length - 1, Math.floor(at));
     var i1 = Math.min(ids.length - 1, i0 + 1);
     var t = easeInOut(at - i0);
     var a = viewAt(i0), b = viewAt(i1);
-    // The zoom out to the Sun eases (ZOOM_EASE); the rise keeps to RISE_SPAN.
-    var zt = t, tt = t;
+    // The zoom out to the Sun eases (ZOOM_EASE); the rise keeps to RISE_SPAN; the turn
+    // into the north waits for the globe to fill the screen (TURN_PX).
+    var zt = t, tt = t, ot = t;
     if (ids[i0] === 'system' && ids[i1] === 'l1') { zt = Math.pow(t, ZOOM_EASE); }
     if (ids[i0] === 'l1' && ids[i1] === 'wind') { tt = smooth(RISE_SPAN[0], RISE_SPAN[1], t); }
+    target.ls = Math.log(a.size) + (Math.log(b.size) - Math.log(a.size)) * zt;
+    var spunA = i0 >= NORTH ? 1 : 0, spunB = i1 >= NORTH ? 1 : 0;
+    // Between the wind and north views the camera turns as the globe fills the screen
+    // (TURN_PX), in step with the camera's own scale (see stepCamera).
+    target.land = ids[i0] === 'wind' && ids[i1] === 'north'
+      ? { a: a, b: b, sa: spunA, sb: spunB, lsA: Math.log(a.size), lsB: Math.log(b.size) } : null;
+    if (target.land) { ot = landing(target.land.lsA, target.land.lsB, target.ls); }
     // How much of the aim is the Sun's (see followSun).
-    target.space = (SPACE[ids[i0]] ? 1 - t : 0) + (SPACE[ids[i1]] ? t : 0);
-    target.lat = a.lat + (b.lat - a.lat) * t;
-    target.lon = a.lon + wrap180(b.lon - a.lon) * t;
-    target.roll = a.roll + wrap180(b.roll - a.roll) * t;
+    target.space = (SPACE[ids[i0]] ? 1 - ot : 0) + (SPACE[ids[i1]] ? ot : 0);
+    face(target, a, b, spunA, spunB, ot);
     target.cx = a.cx + (b.cx - a.cx) * t;
     target.cy = a.cy + (b.cy - a.cy) * t;
-    target.ls = Math.log(a.size) + (Math.log(b.size) - Math.log(a.size)) * zt;
     target.dim = a.dim + (b.dim - a.dim) * t;
     target.tilt = a.tilt + (b.tilt - a.tilt) * tt;
     target.turn = a.turn + (b.turn - a.turn) * t;
@@ -1721,7 +1764,8 @@
     wobble.pitch += (tp - wobble.pitch) * k;
   }
 
-  // How much of a sideways spin still shows: all of it from north down, none from space.
+  // Whether a drag spins the globe (from north down) or, in space, wobbles the wind view:
+  // by where the page is scrolled. What the camera shows of the spin is cam.spun.
   function spinShare() {
     return Math.max(0, Math.min(1, progress - (NORTH - 1)));
   }
@@ -1732,18 +1776,26 @@
       && Math.abs(target.cx - cam.cx) < 1e-4 && Math.abs(target.cy - cam.cy) < 1e-4
       && Math.abs(target.ls - cam.ls) < 1e-4 && Math.abs(target.dim - cam.dim) < 1e-3
       && Math.abs(target.tilt - cam.tilt) < 1e-3 && Math.abs(target.turn - cam.turn) < 1e-3
-      && Math.abs(target.corona - cam.corona) < 1e-3;
+      && Math.abs(target.corona - cam.corona) < 1e-3 && Math.abs(target.spun - cam.spun) < 1e-4;
   }
 
   function stepCamera(dt) {
     var k = reducedMotion ? 1 : 1 - Math.exp(-FOLLOW * dt);
-    cam.lat += (target.lat - cam.lat) * k;
-    cam.lon = wrap180(cam.lon + wrap180(target.lon - cam.lon) * k);
-    cam.roll = wrap180(cam.roll + wrap180(target.roll - cam.roll) * k);
     // Anchored on the Sun (see aim), its place eases and the Earth's follows from it, the
     // scale and the turn, or the two easing apart would swing the Sun across the screen.
     var sp = sunPlace(cam.cx, cam.cy, Math.exp(cam.ls), cam.turn, cam.tilt);
     cam.ls += (target.ls - cam.ls) * k;
+    // Into the north the turn is the camera's scale's, not the scroll's, which runs well
+    // ahead of it on a quick scroll: by that, it turned while the magnetosphere showed.
+    var L = target.land;
+    if (L) {
+      face(cam, L.a, L.b, L.sa, L.sb, landing(L.lsA, L.lsB, cam.ls));
+    } else {
+      cam.lat += (target.lat - cam.lat) * k;
+      cam.lon = wrap180(cam.lon + wrap180(target.lon - cam.lon) * k);
+      cam.roll = wrap180(cam.roll + wrap180(target.roll - cam.roll) * k);
+      cam.spun += (target.spun - cam.spun) * k;
+    }
     cam.dim += (target.dim - cam.dim) * k;
     cam.tilt += (target.tilt - cam.tilt) * k;
     cam.turn += (target.turn - cam.turn) * k;
@@ -1818,7 +1870,7 @@
 
   function applyCamera() {
     var lat = cam.lat * DEG;
-    var lon = (cam.lon + spin * spinShare()) * DEG;
+    var lon = (cam.lon + spin * cam.spun) * DEG;
     var roll = cam.roll * DEG;
     var cl = Math.cos(lat), sl = Math.sin(lat), co = Math.cos(lon), so = Math.sin(lon);
     var cr = Math.cos(roll), sr = Math.sin(roll);
@@ -2226,7 +2278,7 @@
   }
 
   function drawOverlay() {
-    var key = [cam.lat, cam.lon, cam.roll, cam.cx, cam.cy, cam.size, cam.dim, cam.tilt, cam.turn, spin, wobble.yaw.toFixed(2), wobble.pitch.toFixed(2), place.lat, place.lon, place.label, fontsReady,
+    var key = [cam.lat, cam.lon, cam.roll, cam.cx, cam.cy, cam.size, cam.dim, cam.tilt, cam.turn, spin, cam.spun, wobble.yaw.toFixed(2), wobble.pitch.toFixed(2), place.lat, place.lon, place.label, fontsReady,
       sunDir[0].toFixed(4), sunDir[1].toFixed(4), sunDir[2].toFixed(4)].join();
     for (var li = 0; li < layers.length; li++) {
       if (layers[li].ready && layers[li].overlayKey) { key += '|' + layers[li].overlayKey(scene); }
