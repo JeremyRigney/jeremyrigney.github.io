@@ -26,6 +26,14 @@
  * brightness drawn in white, from where its occulter's edge is clean to where its field
  * is, CORONA_FIELD solar radii. Between the two pictures neither instrument sees, and
  * the dark ring is left dark. It follows the time slider as the disc does.
+ *
+ * Over the disc, on the 2D overlay, NOAA's numbered active regions (aurora-regions.js),
+ * turned with the Sun to the time shown: a ring for each with sunspots, sized by their
+ * area and named with its number and magnetic class, and a fainter dot and its number
+ * for plage without spots. A delta group, or one NOAA gives an M-class flare 20% or
+ * more, is ringed in the accent. Each is haloed in the ground's colour, as the wind
+ * view's labels are: neither the bone nor the lilac stands off the picture's bright
+ * amber by brightness alone. They show only with the disc large, on its pictured half.
  */
 (function () {
   'use strict';
@@ -35,6 +43,7 @@
   var Corona = window.AuroraCorona;
   var Geo = window.AuroraGeo;
   if (!Globe || !Sun || !Corona || !Geo) { return; }
+  var Regions = window.AuroraRegions || null; // the marks are extra: the Sun shows without them
 
   var SUN_RE = 109.08; // the Sun's radius in Earth radii
   var MASK = [1.38, 1.52]; // solar radii: the picture fades out between these
@@ -47,6 +56,13 @@
   // field), to a power, times a gain.
   var CORONA_FIELD = [4.5, 5.0, 17.5, 19.5];
   var CORONA_WHITE = [0.93, 0.94, 0.96], CORONA_CURVE = [0.06, 1.5, 1.0];
+  // The regions' marks: in as the Sun's radius on screen grows between these (px), so
+  // not with the corona's pull-back; a ring of RING[0] solar radii plus RING[1] times the
+  // radius of a disc the spots' area, no less than RING[2] px nor more than RING[3]; a
+  // plage's mark this much of a region's.
+  var MARK_PX = [40, 75]; // a phone's Sun is ~85 px; with the corona on, ~22
+  var RING = [0.03, 1.6, 5, 22];
+  var PLAGE = 0.55;
 
   function smooth(e0, e1, x) {
     var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -306,7 +322,10 @@
     var rPx = SUN_RE * scene.pxPerRe;
     // Heading up from the system view: the frames will be wanted, and more of them
     // once the Sun view itself is open.
-    if ((scene.sunward || 0) > 0) { Sun.want(scene.view === 'sun'); }
+    if ((scene.sunward || 0) > 0) {
+      Sun.want(scene.view === 'sun');
+      if (Regions) { Regions.want(); }
+    }
     var cor = coronaShown(scene);
     if ((scene.corona || 0) > 0.004) { Corona.want(scene.view === 'sun'); }
     upload();
@@ -360,7 +379,100 @@
     return (Sun.state.wanted && Sun.loading() > 0) || (Corona.state.wanted && Corona.loading() > 0);
   }
 
-  Globe.addLayer({ init: init, draw: draw, moving: moving });
+  /* ---------- NOAA's numbered regions, on the 2D canvas ---------- */
+
+  function rgba(c, a) {
+    return 'rgba(' + Math.round(c[0] * 255) + ',' + Math.round(c[1] * 255) + ',' + Math.round(c[2] * 255) + ',' + a.toFixed(3) + ')';
+  }
+
+  // A circle, or a dot, haloed in the ground's colour.
+  function ring(ctx, scene, x, y, r, color, a) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = rgba(scene.colors.night, 0.6 * a);
+    ctx.stroke();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = rgba(color, a);
+    ctx.stroke();
+  }
+
+  function dot(ctx, scene, x, y, r, color, a) {
+    ctx.fillStyle = rgba(scene.colors.night, 0.7 * a);
+    ctx.beginPath(); ctx.arc(x, y, r + 1.75, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = rgba(color, a);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // A name right of its mark (left, if that would leave the screen), given up if it would
+  // run into one already set.
+  function named(ctx, scene, placed, text, x, y, gap, color, a) {
+    ctx.font = '500 11px ' + scene.colors.font;
+    if ('letterSpacing' in ctx) { ctx.letterSpacing = '0.6px'; }
+    ctx.textBaseline = 'middle';
+    var wd = ctx.measureText(text).width;
+    var x0 = x + gap + wd > scene.w - 8 ? x - gap - wd : x + gap;
+    var box = { x0: x0 - 3, x1: x0 + wd + 3, y0: y - 8, y1: y + 8 };
+    for (var i = 0; i < placed.length; i++) {
+      var q = placed[i];
+      if (box.x0 < q.x1 && box.x1 > q.x0 && box.y0 < q.y1 && box.y1 > q.y0) { return; }
+    }
+    placed.push(box);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = rgba(scene.colors.night, 0.72 * a);
+    ctx.strokeText(text, x0, y);
+    ctx.fillStyle = rgba(color, a);
+    ctx.fillText(text, x0, y);
+  }
+
+  /*
+   * Each region where it is at the time shown (a unit vector: x toward the Earth, y
+   * solar west, z north), set on the disc as the shader lays the picture on it: GOES's
+   * picture is (y, -z), so a point p is at the lens's right and up of it, from the
+   * Sun's centre, in solar radii. Only on the half the picture covers and the camera
+   * sees, fading toward either edge.
+   */
+  function overlay(ctx, scene) {
+    if (!Regions) { return; }
+    var rPx = SUN_RE * scene.pxPerRe;
+    var alpha = smooth(MARK_PX[0], MARK_PX[1], rPx) * scene.dim;
+    if (alpha < 0.02) { return; }
+    var list = Regions.positions(scene.time);
+    if (!list.length) { return; }
+    var h = scene.helio, C = scene.colors, accent = C.accent || C.ink;
+    var placed = [];
+    // Regions with spots before plage, the larger first, so that their names win.
+    list.sort(function (m, n) {
+      return (m.region.plage ? 1 : 0) - (n.region.plage ? 1 : 0) || (n.region.area || 0) - (m.region.area || 0);
+    });
+    list.forEach(function (m) {
+      var p = m.p, r = m.region;
+      var facing = Geo.dot(p, h.back);
+      var a = alpha * smooth(0, 0.12, Math.min(facing, p[0]));
+      if (a < 0.02) { return; }
+      var x = scene.sunX + rPx * Geo.dot(p, h.right), y = scene.sunY - rPx * Geo.dot(p, h.up);
+      if (x < -40 || x > scene.w + 40 || y < -40 || y > scene.h + 40) { return; }
+      var color = m.accent ? accent : C.ink;
+      if (r.plage) {
+        a *= PLAGE;
+        dot(ctx, scene, x, y, 2.5, color, a);
+        if (scene.fontsReady) { named(ctx, scene, placed, String(r.num), x, y, 7, color, a); }
+        return;
+      }
+      var size = RING[0] + RING[1] * Math.sqrt(2e-6 * Math.max(0, r.area || 0));
+      var px = Math.max(RING[2], Math.min(RING[3], size * rPx));
+      ring(ctx, scene, x, y, px, color, a);
+      if (scene.fontsReady) { named(ctx, scene, placed, r.num + (r.cls ? ' ' + r.cls : ''), x, y, px + 5, color, a); }
+    });
+  }
+
+  // The marks also follow each new read of NOAA's files and, by the five minutes, the time.
+  function overlayKey(scene) {
+    return [Regions ? Regions.state.version : 0, Math.round(scene.time / 300000), scene.fontsReady].join();
+  }
+
+  Globe.addLayer({ init: init, draw: draw, overlay: overlay, overlayKey: overlayKey, moving: moving });
 
   /*
    * In the system view the Sun and the Earth are the two ways in: a click on either

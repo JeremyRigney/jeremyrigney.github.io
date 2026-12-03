@@ -644,6 +644,10 @@
         + (cleft ? ' (' + cleft + ' loading)' : '');
     }
     text('goes-frames', line ? line + '.' : ' ');
+    // NOAA's regions: when their places are for, and whether they're marked at this time.
+    var R = window.AuroraRegions, srs = R && R.state.srs;
+    text('goes-regions', !srs ? '' : 'NOAA SWPC positions, valid ' + R.epochText(srs.epoch)
+      + (R.shown(srs.epoch, t) ? '.' : ', too old to mark at this time.'));
   }
 
   // The legend from space: what the colours are of, and what the streaks are.
@@ -955,6 +959,7 @@
   document.addEventListener('aurora:wind', renderAll);
   document.addEventListener('aurora:sun', onTime); // a frame in: as often as the slider's
   document.addEventListener('aurora:corona', onTime);
+  document.addEventListener('aurora:regions', onTime);
   // The slider waiting on frames in the Sun view says so.
   var sunBuffering = false;
   document.addEventListener('aurora:buffering', function (e) {
