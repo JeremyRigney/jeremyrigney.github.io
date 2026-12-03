@@ -333,6 +333,7 @@
     C.landD = cssColor('--earth-land-day', '#2c2c33');
     C.lights = cssColor('--earth-lights', '#ffe2b0');
     C.place = cssColor('--place', '#ece9e2');
+    C.accent = cssColor('--accent', '#bba7f5'); // a flare-prone region on the Sun (aurora-sun-view.js)
     C.coastAlpha = cssNumber('--coast-alpha', 0.35);
     C.font = cssValue('--font', '"Figtree", "Helvetica Neue", Arial, sans-serif');
   }

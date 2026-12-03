@@ -24,9 +24,11 @@
  * "Probability" layer's, a gradient from deep indigo through the accent's lilac to
  * rose, clear of the aurora's green and red and of the lights' amber; the chart roles and the NOAA storm-scale colours are for Kp and the
  * Drivers charts. The interface is bone on graphite, and the selected state of a
- * control is the lilac accent. No accent may be amber: the warm --earth-lights
- * ramp is kept for light pollution. aurora-globe.js reads the ink, --em-*, --prob-*
- * and the earth's tokens from here at boot, so every colour it reads stays
+ * control is the lilac accent. The accent also rings a flare-prone region on the Sun
+ * (a delta group, or an M-class chance of 20% or more), the one place it marks data:
+ * there it is a flag, not a scale. No accent may be amber: the warm --earth-lights
+ * ramp is kept for light pollution. aurora-globe.js reads the ink, the accent, --em-*,
+ * --prob-* and the earth's tokens from here at boot, so every colour it reads stays
  * six-digit hex.
  *
  * Every text token clears 4.5:1 on a card (ink-faint is 5.1:1 at worst), and
@@ -50,7 +52,7 @@
   --rule-strong: rgba(236, 233, 226, 0.26);
   --lift: inset 0 1px 0 var(--rule), 0 24px 48px -20px rgba(4, 4, 8, 0.6);
 
-  --accent: #bba7f5; /* a control's selected state */
+  --accent: #bba7f5; /* a control's selected state; on the Sun, a flare-prone region */
   --on-accent: #131317;
 
   /* The wordmark: a muted mint into a soft green, quieter than the data's 557.7 green
@@ -323,6 +325,18 @@ button {
 
 .card-note + .card-note {
   margin-top: var(--s-2);
+}
+
+/* The active regions' epoch, until NOAA's summary is in. */
+.card-note[data-bind="goes-regions"]:empty {
+  display: none;
+}
+
+/* Hovering a region's ring tells more (aurora-sun-view.js); nothing to hover by touch. */
+@media (hover: none) {
+  .hover-hint {
+    display: none;
+  }
 }
 
 .card-more .gauges + .card-note {
@@ -2180,7 +2194,7 @@ body[data-sun="corona"] .legend-disc {
   display: none;
 }
 
-body[data-view="sun"] .legend > :is(.legend-seen, .legend-prob, .legend-model, .dock-more) {
+body[data-view="sun"] .legend > :is(.legend-seen, .legend-prob, .legend-model) {
   display: none;
 }
 
@@ -2459,6 +2473,12 @@ body:is([data-view="wind"], [data-view="l1"]) .legend-bar-wind {
     max-height: max(10rem, calc(100svh - var(--header-h) - var(--dock-space) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--s-5)));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /* The Sun's key has the longest note, and opened, the legend's own title stands over
+     it: 4rem less, so the whole card stops below the top capsule's foot. */
+  .dock #legend-note-goes {
+    max-height: max(8rem, calc(100svh - var(--header-h) - var(--dock-space) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--s-5) - 4rem));
   }
 
   .timeline {

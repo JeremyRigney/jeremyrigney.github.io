@@ -44,17 +44,19 @@ DESIGN SYSTEM ("coal")
 
 AURORA
 
-  aurora.html is twelve scripts under assets/js/, each headed by what it does:
+  aurora.html is thirteen scripts under assets/js/, each headed by what it does:
   aurora-geo.js (geometry), aurora-globe.js (the WebGL2 stage and its camera),
   aurora-data.js (NOAA's live feeds), aurora-model.js (the time slider's aurora),
   aurora-wind.js and aurora-wind-view.js (the solar wind, from the Sun to the
   Earth), aurora-sun.js and aurora-sun-view.js (the Sun as GOES-19 sees it, over
-  the last day), aurora-hud.js, aurora-charts.js and aurora-timeline.js (the
-  page's panels).
+  the last day), aurora-regions.js (NOAA's numbered active regions on it, turned
+  with the Sun's rotation), aurora-hud.js, aurora-charts.js and aurora-timeline.js
+  (the page's panels).
 
   Most of its data is fetched live by the browser, the Sun's pictures included:
-  NOAA's own SUVI frames, a selection of the day's, only once the camera heads for
-  the Sun. The one exception is NOAA's
+  NOAA's own SUVI frames, a selection of the day's, and its daily Solar Region
+  Summary with the regions' flare chances, only once the camera heads for the Sun.
+  The one exception is NOAA's
   WSA-Enlil solar wind model, 130 MB a run: .github/workflows/aurora-wind.yml runs
   tools/build-aurora-wind.py every two hours, and when there is a new run publishes
   two small files to the aurora-data branch (one commit, replaced each time), which
@@ -64,8 +66,8 @@ AURORA
   The other tools/build-aurora-*.py scripts are run by hand and write committed
   files under assets/data/aurora/.
 
-  Tests for the wind's and the Sun's numbers: node tests/aurora/run.js (or jsc, as
-  for pitwall).
+  Tests for the wind's, the Sun's and the active regions' numbers:
+  node tests/aurora/run.js (or jsc, as for pitwall).
 
 LEGACY
 
